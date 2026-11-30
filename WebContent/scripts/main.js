@@ -3,6 +3,29 @@ window.onload = function() {
     var game = new Core(256, 224);
     game.preload('images/player.png', 'images/wave.png', 'images/start.png', 'images/gameover.png');
     game.fps = 15;
+
+    // 星の設定
+    var STAR_APPEAR_RATE = 1 / 15;  // 1フレームあたりの出現確率(平均で1秒に1個)
+    var STAR_MIN_SPEED = 2;         // 1フレームあたりの最小移動量(ドット)
+    var STAR_MAX_SPEED = 5;         // 1フレームあたりの最大移動量(ドット)
+    var STAR_HIT_DISTANCE = 8;      // プレイヤーとの中心間の距離がこれ以下なら当たり
+    // 星の画像(画像ファイルを用意せず、5角の星を描いて作る)
+    var STAR_IMAGE = (function() {
+        var size = 9;
+        var surface = new Surface(size, size);
+        var ctx = surface.context;
+        var c = size / 2;
+        ctx.fillStyle = '#ffff00';
+        ctx.beginPath();
+        for (var i = 0; i < 10; i++) {
+            var r = (i % 2 === 0) ? c : c * 0.45;
+            var angle = Math.PI * i / 5 - Math.PI / 2;
+            ctx.lineTo(c + r * Math.cos(angle), c + r * Math.sin(angle));
+        }
+        ctx.closePath();
+        ctx.fill();
+        return surface;
+    })();
     game.onload = function() {
         var createStartScene = function() {
             var scene = new Scene();
@@ -56,6 +79,17 @@ window.onload = function() {
             scoreLabel.addEventListener(Event.ENTER_FRAME, function() {
                 this.score = game.frame;
             });
+
+            var gameOver = false;
+            // ゲームオーバー画面へ移る
+            // 同じフレームで複数の処理(画面下端・星との衝突)から呼ばれても一度だけ切り替える
+            var goGameOver = function() {
+                if (gameOver) {
+                    return;
+                }
+                gameOver = true;
+                game.replaceScene(createGameOverScene());
+            };
 
             var player = new Sprite(16, 24);
             player.image = game.assets['images/player.png'];
@@ -113,14 +147,31 @@ window.onload = function() {
                 }
                 // 画面下端処理
                 if (this.y > 240 - this.height) {
-                    game.replaceScene(createGameOverScene());
+                    goGameOver();
                 }
                 // 毎フレーム下方向への加速度を追加
                 this.vy++;
             });
 
+            // 星を入れておくグループ(プレイヤーより奥に表示する)
+            var stars = new Group();
+            // 星の出現・移動
+            // 背景と同じく左から右へ流れるよう、画面左外に出現させて右へ飛ばす
+            stars.addEventListener(Event.ENTER_FRAME, function() {
+                if (Math.random() < STAR_APPEAR_RATE) {
+                    var star = createStar();
+                    star.x = -star.width;
+                    // 水面(最下段のタイル)より上のどこかに出す
+                    star.y = Math.floor(Math.random() * (map.y + map.tileHeight * 13 - star.height));
+                    star.vx = STAR_MIN_SPEED + Math.random() * (STAR_MAX_SPEED - STAR_MIN_SPEED);
+                    star.vy = (Math.random() - 0.5) * 2;  // 少しだけ上下にぶれさせる
+                    this.addChild(star);
+                }
+            });
+
             var scene = new Scene();
             scene.backgroundColor = '#000000';
+            scene.addChild(stars);
             scene.addChild(player);
             scene.addChild(scoreLabel);
             scene.addChild(map);
@@ -131,6 +182,26 @@ window.onload = function() {
             scene.addEventListener(Event.TOUCH_END, function() {
                 game.input.a = false;
             });
+            // 星を1つ作る
+            // 画面外へ出たら消え、プレイヤーに当たったらゲームオーバーにする
+            var createStar = function() {
+                var star = new Sprite(STAR_IMAGE.width, STAR_IMAGE.height);
+                star.image = STAR_IMAGE;
+                star.addEventListener(Event.ENTER_FRAME, function() {
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    this.rotation += 30;
+                    if (this.x > game.width || this.y < -this.height || this.y > game.height) {
+                        this.parentNode.removeChild(this);
+                        return;
+                    }
+                    // 見た目の大きさより少し小さい範囲で判定し、かすった程度では当たりにしない
+                    if (this.within(player, STAR_HIT_DISTANCE)) {
+                        goGameOver();
+                    }
+                });
+                return star;
+            };
             return scene;
         };
 
