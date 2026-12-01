@@ -27,6 +27,10 @@ window.onload = function() {
         return surface;
     })();
 
+    // ミス(星に触れる・海に沈む)の設定
+    var MISS_FRAMES = 45;        // ミスしてからゲームオーバー画面へ移るまでのフレーム数(3秒)
+    var MISS_BLINK_FRAMES = 2;   // ミス中にプレイヤーの表示・非表示を切り替える間隔(フレーム数)
+
     // シャボン玉の設定
     var BUBBLE_APPEAR_RATE = 1 / 45;  // 1フレームあたりの出現確率(平均で3秒に1個)
     var BUBBLE_MIN_SPEED = 1;         // 1フレームあたりの最小上昇量(ドット)
@@ -108,18 +112,27 @@ window.onload = function() {
             // 前回のプレイ分も含むため、このプレイを始めた時点のフレーム数を差し引いて0から数える
             var startFrame = game.frame;
             scoreLabel.addEventListener(Event.ENTER_FRAME, function() {
+                // ミスした時点で加算を止め、最終スコアを表示したままにする
+                if (missed) {
+                    return;
+                }
                 this.score = game.frame - startFrame + bonus;
             });
 
-            var gameOver = false;
-            // ゲームオーバー画面へ移る
-            // 同じフレームで複数の処理(画面下端・星との衝突)から呼ばれても一度だけ切り替える
-            var goGameOver = function() {
-                if (gameOver) {
+            // 水面(最下段のタイル)の上端の位置
+            var waterY = map.y + map.tileHeight * 13;
+
+            var missed = false;  // ミスした(星に触れた・海に沈んだ)かどうか
+            var missAge = 0;     // ミスしてからのフレーム数
+            // ミスしたときの処理
+            // すぐにはゲームオーバー画面へ移らず、プレイヤーをその場で点滅させて最終スコアを確認できる猶予を作る
+            // 同じフレームで複数の処理(海・星との衝突)から呼ばれても一度だけ受け付ける
+            var miss = function() {
+                if (missed) {
                     return;
                 }
-                gameOver = true;
-                game.replaceScene(createGameOverScene());
+                missed = true;
+                missAge = 0;
             };
 
             var player = new Sprite(16, 24);
@@ -131,6 +144,15 @@ window.onload = function() {
             player.frame = 1;
             player.direction = -1;  // 1:右向き -1:左向き(画像は元々左向きのため反転しない)
             player.addEventListener(Event.ENTER_FRAME, function() {
+                // ミス後は操作を受け付けずその場で点滅させ、一定時間後にゲームオーバー画面へ移る
+                if (missed) {
+                    missAge++;
+                    this.visible = Math.floor(missAge / MISS_BLINK_FRAMES) % 2 === 1;
+                    if (missAge >= MISS_FRAMES) {
+                        game.replaceScene(createGameOverScene());
+                    }
+                    return;
+                }
                 // Aボタン押下中は上方向へ加速度を追加しつつ羽ばたき動作
                 if (game.input.a) {
                     this.frame = this.age % 2;
@@ -176,9 +198,12 @@ window.onload = function() {
                     this.vy /= 2;
                     this.vy *= -1;
                 }
-                // 画面下端処理
-                if (this.y > 240 - this.height) {
-                    goGameOver();
+                // 海に沈んだときの処理
+                // 体の半分が水面より下に入ったらミスとし、点滅が見えるようその位置で止める
+                if (this.y > waterY - this.height / 2) {
+                    this.y = waterY - this.height / 2;
+                    miss();
+                    return;
                 }
                 // 毎フレーム下方向への加速度を追加
                 this.vy++;
@@ -193,7 +218,7 @@ window.onload = function() {
                     var star = createStar();
                     star.x = -star.width;
                     // 水面(最下段のタイル)より上のどこかに出す
-                    star.y = Math.floor(Math.random() * (map.y + map.tileHeight * 13 - star.height));
+                    star.y = Math.floor(Math.random() * (waterY - star.height));
                     star.vx = STAR_MIN_SPEED + Math.random() * (STAR_MAX_SPEED - STAR_MIN_SPEED);
                     star.vy = (Math.random() - 0.5) * 2;  // 少しだけ上下にぶれさせる
                     this.addChild(star);
@@ -247,8 +272,8 @@ window.onload = function() {
                         return;
                     }
                     // 見た目の大きさより少し小さい範囲で判定し、かすった程度では当たりにしない
-                    if (this.within(player, STAR_HIT_DISTANCE)) {
-                        goGameOver();
+                    if (!missed && this.within(player, STAR_HIT_DISTANCE)) {
+                        miss();
                     }
                 });
                 return star;
@@ -267,7 +292,8 @@ window.onload = function() {
                         this.parentNode.removeChild(this);
                         return;
                     }
-                    if (this.within(player, BUBBLE_HIT_DISTANCE)) {
+                    // ミス後はボーナスを加算しない
+                    if (!missed && this.within(player, BUBBLE_HIT_DISTANCE)) {
                         bonus += BUBBLE_BONUS;
                         showBonus(this.x, this.y);
                         this.parentNode.removeChild(this);
