@@ -104,8 +104,11 @@ window.onload = function() {
             scoreLabel.scaleX = 0.5;
             scoreLabel.scaleY = 0.8;
             var bonus = 0;  // シャボン玉を割って得たボーナスポイントの合計
+            // game.frame はページを開いてからの通算フレーム数で、開始画面の待ち時間や
+            // 前回のプレイ分も含むため、このプレイを始めた時点のフレーム数を差し引いて0から数える
+            var startFrame = game.frame;
             scoreLabel.addEventListener(Event.ENTER_FRAME, function() {
-                this.score = game.frame + bonus;
+                this.score = game.frame - startFrame + bonus;
             });
 
             var gameOver = false;
