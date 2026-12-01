@@ -26,6 +26,33 @@ window.onload = function() {
         ctx.fill();
         return surface;
     })();
+
+    // シャボン玉の設定
+    var BUBBLE_APPEAR_RATE = 1 / 45;  // 1フレームあたりの出現確率(平均で3秒に1個)
+    var BUBBLE_MIN_SPEED = 1;         // 1フレームあたりの最小上昇量(ドット)
+    var BUBBLE_MAX_SPEED = 2;         // 1フレームあたりの最大上昇量(ドット)
+    var BUBBLE_SWAY_WIDTH = 8;        // 左右に揺れる幅(中心からの片側、ドット)
+    var BUBBLE_SWAY_FRAMES = 30;      // 左右に1往復するのにかかるフレーム数(2秒)
+    var BUBBLE_HIT_DISTANCE = 12;     // プレイヤーとの中心間の距離がこれ以下なら割れる
+    var BUBBLE_BONUS = 300;           // 割ったときに加算するボーナスポイント
+    var BUBBLE_BONUS_FRAMES = 15;     // ボーナス表示を出しておくフレーム数(1秒)
+    // シャボン玉の画像(画像ファイルを用意せず、輪郭と光の反射を描いて作る)
+    var BUBBLE_IMAGE = (function() {
+        var size = 14;
+        var surface = new Surface(size, size);
+        var ctx = surface.context;
+        var c = size / 2;
+        ctx.fillStyle = 'rgba(160, 220, 255, 0.25)';
+        ctx.strokeStyle = '#a0dcff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(c, c, c - 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(4, 3, 2, 2);  // 左上の光の反射
+        return surface;
+    })();
     game.onload = function() {
         var createStartScene = function() {
             var scene = new Scene();
@@ -76,8 +103,9 @@ window.onload = function() {
             var scoreLabel = new ScoreLabel(120, 5);
             scoreLabel.scaleX = 0.5;
             scoreLabel.scaleY = 0.8;
+            var bonus = 0;  // シャボン玉を割って得たボーナスポイントの合計
             scoreLabel.addEventListener(Event.ENTER_FRAME, function() {
-                this.score = game.frame;
+                this.score = game.frame + bonus;
             });
 
             var gameOver = false;
@@ -169,9 +197,29 @@ window.onload = function() {
                 }
             });
 
+            // シャボン玉を入れておくグループ
+            // マップ(水面)より奥に表示し、水の中から浮かび上がってくるように見せる
+            var bubbles = new Group();
+            // シャボン玉の出現
+            // 水面の下から出し、左右に揺れながら上昇させる
+            bubbles.addEventListener(Event.ENTER_FRAME, function() {
+                if (Math.random() < BUBBLE_APPEAR_RATE) {
+                    var bubble = createBubble();
+                    // 揺れても画面の左右からはみ出さない範囲に出す
+                    bubble.baseX = BUBBLE_SWAY_WIDTH +
+                        Math.floor(Math.random() * (game.width - bubble.width - BUBBLE_SWAY_WIDTH * 2));
+                    bubble.x = bubble.baseX;
+                    bubble.y = game.height;
+                    bubble.vy = BUBBLE_MIN_SPEED + Math.random() * (BUBBLE_MAX_SPEED - BUBBLE_MIN_SPEED);
+                    bubble.swayStart = Math.random() * Math.PI * 2;  // 揺れ始めの位置をばらつかせる
+                    this.addChild(bubble);
+                }
+            });
+
             var scene = new Scene();
             scene.backgroundColor = '#000000';
             scene.addChild(stars);
+            scene.addChild(bubbles);
             scene.addChild(player);
             scene.addChild(scoreLabel);
             scene.addChild(map);
@@ -201,6 +249,47 @@ window.onload = function() {
                     }
                 });
                 return star;
+            };
+
+            // シャボン玉を1つ作る
+            // 画面上端から出たら消え、プレイヤーが触れたら割れてボーナスポイントを加算する
+            var createBubble = function() {
+                var bubble = new Sprite(BUBBLE_IMAGE.width, BUBBLE_IMAGE.height);
+                bubble.image = BUBBLE_IMAGE;
+                bubble.addEventListener(Event.ENTER_FRAME, function() {
+                    this.y -= this.vy;
+                    this.x = this.baseX + BUBBLE_SWAY_WIDTH *
+                        Math.sin(this.swayStart + Math.PI * 2 * this.age / BUBBLE_SWAY_FRAMES);
+                    if (this.y < -this.height) {
+                        this.parentNode.removeChild(this);
+                        return;
+                    }
+                    if (this.within(player, BUBBLE_HIT_DISTANCE)) {
+                        bonus += BUBBLE_BONUS;
+                        showBonus(this.x, this.y);
+                        this.parentNode.removeChild(this);
+                    }
+                });
+                return bubble;
+            };
+
+            // 割った位置に加算したボーナスポイントを少しの間表示する
+            var showBonus = function(x, y) {
+                var label = new MutableText(0, 0);
+                label.text = '+' + BUBBLE_BONUS;
+                label.scaleX = 0.5;
+                label.scaleY = 0.5;
+                // 縮小は中心基準のため、表示位置が割った位置の近くになるよう補正する
+                label.x = Math.min(Math.max(x - label.width / 4, -label.width / 4),
+                    game.width - label.width * 3 / 4);
+                label.y = Math.max(y - label.height / 2, 0);
+                label.addEventListener(Event.ENTER_FRAME, function() {
+                    this.y--;
+                    if (this.age >= BUBBLE_BONUS_FRAMES) {
+                        this.parentNode.removeChild(this);
+                    }
+                });
+                scene.addChild(label);
             };
             return scene;
         };
