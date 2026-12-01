@@ -3,5 +3,6 @@
 ## ブランチ運用
 
 - 作業は `master` から作成した作業ブランチで行う。
-- 作業ブランチを `master` に取り込むときは `git merge --no-ff` でマージコミットを作る（早送りマージにしない）。
-- `master` への push は、そのたびに利用者の了承を得てから行う。`master` への push で GitHub Pages に公開される（`WebContent/` に変更がある場合）。
+- `master` へは直接 push もマージもしない。作業ブランチを push し、`master` 向けのプルリクエストを作成する。
+- プルリクエストの取り込みは、利用者が GitHub 上で「Create a merge commit」（`--no-ff` 相当）で行う。Claude はプルリクエストをマージしない。
+- `master` に取り込まれると GitHub Pages に公開される（`WebContent/` に変更がある場合）。
